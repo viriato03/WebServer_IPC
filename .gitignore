@@ -1,0 +1,7 @@
+build/
+
+*.o
+access.log
+
+webserver
+.DS_Store
