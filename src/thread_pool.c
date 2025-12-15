@@ -51,14 +51,12 @@ thread_pool_t *create_thread_pool(server_config_t *config, int queue_size,
     pool->config = config;
     pool->shutdown = 0;
 
-    // Initialize internal queue
     pool->task_queue = malloc(sizeof(int) * queue_size);
     pool->queue_size = queue_size;
     pool->queue_front = 0;
     pool->queue_rear = 0;
     pool->queue_count = 0;
 
-    // Initialize synchronization primitives
     pthread_mutex_init(&pool->lock, NULL);
     pthread_cond_init(&pool->notify, NULL);
 
@@ -100,7 +98,6 @@ void destroy_thread_pool(thread_pool_t *pool) {
     pthread_cond_broadcast(&pool->notify);
     pthread_mutex_unlock(&pool->lock);
 
-    // Join all threads
     for (int i = 0; i < pool->num_threads; i++) {
         pthread_join(pool->threads[i], NULL);
     }

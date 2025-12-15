@@ -96,7 +96,6 @@ int main() {
 
     close(ipc_sockets[1]);
 
-    // Start stats thread
     pthread_t stats_thread;
     stats_thread_args_t *stats_args = malloc(sizeof(stats_thread_args_t));
     stats_args->data = shm_data;
@@ -110,7 +109,7 @@ int main() {
     struct sigaction sa;
     sa.sa_handler = signal_handler;
     sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;// Disable SA_RESTART
+    sa.sa_flags = 0;
 
     sigaction(SIGINT, &sa, NULL);
     sigaction(SIGTERM, &sa, NULL);
@@ -157,7 +156,6 @@ int main() {
 
     simple_log(NULL, LOG_LEVEL_INFO, "main", "Exiting gracefully...");
 
-    // Cancel stats thread to ensure it doesn't sleep for 30s during shutdown
     pthread_cancel(stats_thread);
     pthread_join(stats_thread, NULL);
 

@@ -4,6 +4,7 @@
 #include "logger.h"
 #include "stats.h"
 #include "thread_pool.h"
+#include "cache.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -48,7 +49,6 @@ void send_error_page(int client_fd, int status_code, const char *status_msg,
     }
 
     if (!body) {
-        // Fallback to default message
         const char *default_msg;
         if (status_code == 404) default_msg = "404 Not Found";
         else if (status_code == 500)
@@ -58,9 +58,9 @@ void send_error_page(int client_fd, int status_code, const char *status_msg,
         else if (status_code == 400)
             default_msg = "Bad Request";
         else
-            default_msg = "Error";// Generic fallback
+            default_msg = "Error";
 
-        body = (char *) default_msg;// Cast to avoid warning, but won't free
+        body = (char *) default_msg;
         body_len = strlen(default_msg);
     }
 
@@ -141,39 +141,52 @@ void handle_client(server_config_t *config, int client_fd, shared_data_t *data,
                 strcat(file_path, "index.html");
             }
 
-            int file_fd = open(file_path, O_RDONLY);
-            if (file_fd >= 0) {
-                fstat(file_fd, &path_stat);
-                size_t file_size = path_stat.st_size;
+            size_t file_size = 0;
+            char *response_body = cache_get(file_path, &file_size);
+            int cache_hit = 1;
 
-                char *file_content = malloc(file_size);
-                if (file_content) {
-                    if (read(file_fd, file_content, file_size) ==
-                        (ssize_t) file_size) {
-                        const char *mime_type = get_mime_type(file_path);
-                        log_request(LOG_LEVEL_INFO, NULL, client_fd, req.method,
-                                    req.path, 200, file_size);
+            if (!response_body) {
+                cache_hit = 0;
+                int file_fd = open(file_path, O_RDONLY);
+                if (file_fd >= 0) {
+                    fstat(file_fd, &path_stat);
+                    file_size = path_stat.st_size;
 
-                        clock_gettime(CLOCK_MONOTONIC, &end);
-                        long elapsed_ms =
-                                (end.tv_sec - start.tv_sec) * 1000 +
-                                (end.tv_nsec - start.tv_nsec) / 1000000;
-                        update_stats(data, sems, file_size, 200, elapsed_ms, 0);
-
-                        send_http_response(client_fd, 200, "OK", mime_type,
-                                           file_content, file_size);
-                    } else {
-                        send_error_page(client_fd, 500, "Internal Server Error",
-                                        req.method, req.path, config, data,
-                                        sems, start);
+                    response_body = malloc(file_size);
+                    if (response_body) {
+                        if (read(file_fd, response_body, file_size) == (ssize_t) file_size) {
+                            cache_put(file_path, response_body, file_size);
+                        } else {
+                            free(response_body);
+                            response_body = NULL;
+                        }
                     }
-                    free(file_content);
-                } else {
-                    send_error_page(client_fd, 500, "Internal Server Error",
-                                    req.method, req.path, config, data, sems,
-                                    start);
+                    close(file_fd);
                 }
-                close(file_fd);
+            }
+
+            if (response_body) {
+
+                // if (cache_hit) {
+                //     printf("\n[DEBUG] >>> CACHE HIT! Served from RAM <<<\n");
+                // } else {
+                //     printf("\n[DEBUG] ... Cache Miss (Read from Disk) ...\n");
+                // }
+
+                const char *mime_type = get_mime_type(file_path);
+                log_request(LOG_LEVEL_INFO, NULL, client_fd, req.method,
+                            req.path, 200, file_size);
+
+                clock_gettime(CLOCK_MONOTONIC, &end);
+                long elapsed_ms = (end.tv_sec - start.tv_sec) * 1000 +
+                                  (end.tv_nsec - start.tv_nsec) / 1000000;
+
+                update_stats(data, sems, file_size, 200, elapsed_ms, cache_hit);
+
+                send_http_response(client_fd, 200, "OK", mime_type,
+                                   response_body, file_size);
+
+                free(response_body);
             } else {
                 send_error_page(client_fd, 404, "Not Found", req.method,
                                 req.path, config, data, sems, start);
@@ -192,6 +205,8 @@ void worker_main(server_config_t *config, semaphores_t *sems,
                  shared_data_t *data, int ipc_socket) {
     simple_log(sems->log_mutex, LOG_LEVEL_INFO, "worker",
                "Worker process started (PID: %d)", getpid());
+
+    cache_init(config->cache_size_mb);
 
     thread_pool_t *pool = create_thread_pool(config, MAX_QUEUE_SIZE, sems, data,
                                              handle_client);
@@ -238,6 +253,8 @@ void worker_main(server_config_t *config, semaphores_t *sems,
     destroy_thread_pool(pool);
     simple_log(sems->log_mutex, LOG_LEVEL_INFO, "worker",
                "Thread pool destroyed for worker %d", getpid());
+
+    cache_destroy();
 
     exit(0);
 }

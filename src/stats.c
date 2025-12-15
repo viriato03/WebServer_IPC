@@ -71,7 +71,7 @@ void print_stats(shared_data_t *data, semaphores_t *sems) {
              "Bytes Transferred: %ld\n"
              "Average Response Time: %.1f ms\n"
              "Active Connections: %d\n"
-             "Cache Hit Rate: %.1f\n"
+             "Cache Hit Rate: %.1f%%\n"
              "--------------------------------------------------",
              uptime, data->stats.total_requests, data->stats.status_200,
              data->stats.status_404, data->stats.status_500,

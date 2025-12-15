@@ -3,7 +3,7 @@ CC = gcc
 CFLAGS = -Wall -Wextra -pthread
 SRC_DIR = src
 BUILD_DIR = build
-TARGET = webserver
+TARGET = server
 
 # Source files and object files
 SRCS = $(wildcard $(SRC_DIR)/*.c)
